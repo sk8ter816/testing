@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Twack City 816 - 3D Cyber Logo</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #030305;
+            font-family: 'Courier New', monospace;
+        }
+        #canvas-container {
+            width: 100%;
+            height: 100%;
+        }
+        .hud {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #00ffcc;
+            font-size: 12px;
+            letter-spacing: 3px;
+            text-shadow: 0 0 10px #00ffcc;
+            pointer-events: none;
+            text-align: center;
+            z-index: 10;
+        }
+    </style>
+</head>
+<body>
+    <div class="hud">SYS.VER: 8.16 // ACTIVE STREAM: #CUMGETSUM</div>
+    <div id="canvas-container"></div>
+
+    <!-- Three.js and addons via unpkg -->
+    <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+    <script src="https://unpkg.com/three@0.160.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://unpkg.com/three@0.160.0/examples/js/loaders/FontLoader.js"></script>
+    <script src="https://unpkg.com/three@0.160.0/examples/js/geometries/TextGeometry.js"></script>
+
+    <script>
+        // Scene, Camera, Renderer
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x030305, 0.035);
+
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 2, 14);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.2;
+        container.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.maxPolarAngle = Math.PI / 2 + 0.1;
+        controls.minDistance = 5;
+        controls.maxDistance = 25;
+
+        // Lighting
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+        scene.add(ambientLight);
+
+        const pinkLight = new THREE.PointLight(0xff007f, 15, 30);
+        pinkLight.position.set(-6, 3, 3);
+        scene.add(pinkLight);
+
+        const cyanLight = new THREE.PointLight(0x00f0ff, 15, 30);
+        cyanLight.position.set(6, 3, 3);
+        scene.add(cyanLight);
+
+        const floorLight = new THREE.PointLight(0x00ff66, 10, 20);
+        floorLight.position.set(0, -2, 0);
+        scene.add(floorLight);
+
+        // Cyber Grid Floor
+        const gridHelper = new THREE.GridHelper(60, 60, 0xff007f, 0x111122);
+        gridHelper.position.y = -3;
+        scene.add(gridHelper);
+
+        // Create Text Canvas helper for crisp custom rendering
+        function createTextTexture(text, font, color, bg = false) {
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            canvas.width = 2048;
+            canvas.height = 512;
+            
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.font = `900 110px ${font}`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            
+            // Neon Glow Shadow
+            ctx.shadowColor = color;
+            ctx.shadowBlur = 25;
+            ctx.fillStyle = color;
+            ctx.fillText(text, canvas.width / 2, canvas.height / 2);
+            
+            // Core crisp text
+            ctx.shadowBlur = 0;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(text, canvas.width / 2, canvas.height / 2);
+
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.needsUpdate = true;
+            return texture;
+        }
+
+        // Custom Chromatic Aberration / Glitch Shader Material
+        const vertexShader = `
+            varying vec2 vUv;
+            uniform float uTime;
+            void main() {
+                vUv = uv;
+                vec3 pos = position;
+                // Subtle vertex wave/glitch
+                pos.x += sin(pos.y * 10.0 + uTime * 5.0) * 0.02 * step(0.8, sin(uTime * 3.0));
+                gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+            }
+        `;
+
+        const fragmentShader = `
+            varying vec2 vUv;
+            uniform sampler2D uTexture;
+            uniform float uTime;
+            void main() {
+                // Glitch offset on channels
+                float glitch = sin(uTime * 10.0) * 0.003 * step(0.9, fract(uTime * 2.0));
+                float r = texture2D(uTexture, vUv + vec2(glitch, 0.0)).r;
+                float g = texture2D(uTexture, vUv).g;
+                float b = texture2D(uTexture, vUv - vec2(glitch, 0.0)).b;
+                float a = texture2D(uTexture, vUv).a;
+                
+                if (a < 0.1) discard;
+                gl_FragColor = vec4(r, g, b, a);
+            }
+        `;
+
+        // Group to hold all logo elements for rotation/animation
+        const logoGroup = new THREE.Group();
+        scene.add(logoGroup);
+
+        // Load Font and build 3D elements
+        const fontLoader = new THREE.FontLoader();
+        fontLoader.load('https://unpkg.com/three@0.160.0/examples/fonts/helvetiker_bold.typeface.json', function(font) {
+            
+            // 1. Main Title: TWACK CITY 816 (Extruded 3D geometry)
+            const textGeo = new THREE.TextGeometry('TWACK CITY 816', {
+                font: font,
+                size: 0.9,
+                height: 0.35,
+                curveSegments: 12,
+                bevelEnabled: true,
+                bevelThickness: 0.05,
+                bevelSize: 0.03,
+                bevelSegments: 5
+            });
+            textGeo.center();
+
+            const chromeMaterial = new THREE.MeshStandardMaterial({
+                color: 0x111118,
+                metalness: 0.95,
+                roughness: 0.15,
+                envMapIntensity: 1.0
+            });
+
+            const textMesh = new THREE.Mesh(textGeo, chromeMaterial);
+            textMesh.position.y = 0.8;
+            logoGroup.add(textMesh);
+
+            // Add neon rim outline meshes or lights matching text bounds
+        });
+
+        // 2. Sub-titles / Tags using high-res textured planes with shaders
+        const createShaderPlane = (text, color, yPos, scaleX, scaleY) => {
+            const texture = createTextTexture(text, 'Courier New', color);
+            const mat = new THREE.ShaderMaterial({
+                vertexShader,
+                fragmentShader,
+                uniforms: {
+                    uTexture: { value: texture },
+                    uTime: { value: 0 }
+                },
+                transparent: true,
+                side: THREE.DoubleSide
+            });
+            const planeGeo = new THREE.PlaneGeometry(scaleX, scaleY);
+            const mesh = new THREE.Mesh(planeGeo, mat);
+            mesh.position.y = yPos;
+            logoGroup.add(mesh);
+            return mat;
+        };
+
+        const subMat1 = createShaderPlane('IS BACK BITCHES', '#ff007f', -0.5, 7.5, 1.85);
+        const subMat2 = createShaderPlane('#CUMGETSUM', '#00ffcc', -1.8, 6.0, 1.5);
+
+        // Floating particles / cyber dust
+        const particleCount = 300;
+        const particleGeo = new THREE.BufferGeometry();
+        const particlePositions = new Float32Array(particleCount * 3);
+
+        for(let i = 0; i < particleCount * 3; i += 3) {
+            particlePositions[i] = (Math.random() - 0.5) * 25;
+            particlePositions[i+1] = (Math.random() - 0.5) * 15;
+            particlePositions[i+2] = (Math.random() - 0.5) * 25;
+        }
+        particleGeo.setAttribute('position', new THREE.BufferAttribute(particlePositions, 3));
+        
+        const particleMat = new THREE.PointsMaterial({
+            color: 0x00f0ff,
+            size: 0.06,
+            transparent: true,
+            opacity: 0.7
+        });
+        const particles = new THREE.Points(particleGeo, particleMat);
+        scene.add(particles);
+
+        // Animation Loop
+        const clock = new THREE.Clock();
+        function animate() {
+            requestAnimationFrame(animate);
+            const elapsedTime = clock.getElapsedTime();
+
+            // Update shaders
+            subMat1.uniforms.uTime.value = elapsedTime;
+            subMat2.uniforms.uTime.value = elapsedTime;
+
+            // Idle floating & rotation for logo
+            logoGroup.position.y = Math.sin(elapsedTime * 1.5) * 0.15;
+            logoGroup.rotation.y = Math.sin(elapsedTime * 0.5) * 0.12;
+            logoGroup.rotation.x = Math.cos(elapsedTime * 0.4) * 0.05;
+
+            // Rotate grid and particles slightly
+            gridHelper.position.z = (elapsedTime * 2.0) % 2;
+            particles.rotation.y = elapsedTime * 0.03;
+
+            // Pulse point lights
+            pinkLight.intensity = 12 + Math.sin(elapsedTime * 4) * 4;
+            cyanLight.intensity = 12 + Math.cos(elapsedTime * 4) * 4;
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        // Responsive handling
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
